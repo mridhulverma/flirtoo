@@ -15,6 +15,11 @@ jobs:
           cp index.html config.js cloud.js share.js supabase.js www/
       - run: npm install
       - run: npx cap add android
+      - name: Make app icon
+        run: |
+          mkdir -p assets
+          cp icon.png assets/logo.png
+          npx --yes @capacitor/assets@3.0.5 generate --android --iconBackgroundColor '#feccde' --splashBackgroundColor '#feccde'
       - name: Add permissions
         run: |
           for p in CAMERA ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION VIBRATE; do
