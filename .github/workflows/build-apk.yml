@@ -22,7 +22,7 @@ jobs:
           npx --yes @capacitor/assets@3.0.5 generate --android --iconBackgroundColor '#feccde' --splashBackgroundColor '#feccde'
       - name: Add permissions
         run: |
-          for p in CAMERA ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION VIBRATE; do
+          for p in CAMERA RECORD_AUDIO MODIFY_AUDIO_SETTINGS ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION VIBRATE; do
             sed -i "s#</manifest>#    <uses-permission android:name=\"android.permission.$p\" />\n</manifest>#" android/app/src/main/AndroidManifest.xml
           done
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
