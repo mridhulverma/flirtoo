@@ -240,7 +240,6 @@ setInterval(()=>{badge();status_();photo()},1000);
 setInterval(()=>{if(!document.hidden)place()},1000);
 
 const MIC='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-const STOP='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="3"/></svg>';
 const PLAY='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',PAUSE='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
 let playing=null;
 function voiceNote(m){
@@ -260,21 +259,46 @@ function voiceNote(m){
   addEventListener('hashchange',()=>a.pause(),{once:true});
   show();w.append(b,wave,time);return w;
 }
-async function record(btn){
-  if(rec){rec.stop();return}
+let starting=false;
+async function record(){
+  if(rec||starting)return;starting=true;
   try{
     const stream=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];
-    const r=rec=new MediaRecorder(stream,{audioBitsPerSecond:24000});
-    const stop=setTimeout(()=>r.state==='recording'&&r.stop(),30000);
+    const row=$('[aria-label=Send]')?.parentNode;
+    if(!row||location.hash!=='#Chat'){stream.getTracks().forEach(t=>t.stop());return}
+    const r=new MediaRecorder(stream,{audioBitsPerSecond:24000});
+    // the recording bar sits exactly over the message box
+    const box=row.getBoundingClientRect(),o=document.createElement('div');
+    o.style.cssText=`position:fixed;left:${box.left}px;top:${box.top+box.height/2-28}px;width:${box.width}px;height:56px;z-index:20;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:6px;border-radius:28px;background:linear-gradient(135deg,#2f7fe0,#4a9cf5);color:#fff;box-shadow:0 6px 18px rgba(47,127,224,.4)`;
+    const round='width:44px;height:44px;flex-shrink:0;border:0;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;';
+    o.innerHTML=`<button type="button" aria-label="Delete recording" style="${round}color:#6b6b76"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button><canvas width="360" height="72" style="flex:1;min-width:0;height:36px"></canvas><span style="font:700 14px DM Sans,sans-serif">0:00</span><button type="button" aria-label="Send voice note" style="${round}color:#2f7fe0"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20l18-8L3 4v6l11 2-11 2z"/></svg></button>`;
+    document.body.append(o);
+    const[bin,ok]=o.querySelectorAll('button'),c=o.querySelector('canvas'),g=c.getContext('2d'),time=o.querySelector('span');
+    // live waveform from the microphone
+    const ac=new AudioContext(),an=ac.createAnalyser(),data=new Uint8Array(512),levels=Array(45).fill(0),t0=Date.now();
+    an.fftSize=512;ac.createMediaStreamSource(stream).connect(an);ac.resume();
+    const tick=setInterval(()=>{
+      an.getByteTimeDomainData(data);
+      levels.push(Math.min(1,Math.sqrt(data.reduce((n,v)=>n+(v-128)**2,0)/data.length)/40));levels.shift();
+      g.clearRect(0,0,c.width,c.height);g.fillStyle='#fff';
+      levels.forEach((l,i)=>{const h=6+l*64;g.fillRect(i*8+2,(c.height-h)/2,4,h)});
+      const sec=Math.floor((Date.now()-t0)/1000);time.textContent='0:'+String(Math.min(30,sec)).padStart(2,'0');
+      if(sec>=30)stop(true);
+    },100);
+    let send=false;
+    const stop=yes=>{if(r.state!=='recording')return;send=yes;r.stop()},leave=()=>stop(false);
+    bin.onclick=()=>stop(false);ok.onclick=()=>stop(true);addEventListener('hashchange',leave);
     r.ondataavailable=e=>parts.push(e.data);
     r.onstop=()=>{
-      clearTimeout(stop);stream.getTracks().forEach(t=>t.stop());rec=null;
+      clearInterval(tick);ac.close();stream.getTracks().forEach(t=>t.stop());o.remove();removeEventListener('hashchange',leave);rec=null;
+      if(!send)return;
       const f=new FileReader();
       f.onload=()=>{S.msgs.push({id:newId(),voice:f.result,t:'🎤 Voice note',me:1,at:now()});redo();share()};
       f.readAsDataURL(new Blob(parts,{type:r.mimeType}));
     };
-    r.start();btn.innerHTML=STOP;btn.style.background='#d62839';btn.style.color='#fff';say('Recording… tap ⏹ to send (30 s max)');
-  }catch(e){rec=null;say('Allow microphone access.')}
+    rec=r;r.start();
+  }catch(e){console.warn(e);say('Allow microphone access.')}
+  finally{starting=false}
 }
 
 const chat=B.Chat;
@@ -290,8 +314,8 @@ B.Chat=r=>{
     e.replaceChildren(voiceNote(m),e.lastElementChild);
     e.style.background='none';e.style.border='0';e.style.boxShadow='none';e.style.padding='0';
   });
-  const mic=document.createElement('button');mic.type='button';mic.setAttribute('aria-label','Voice note');mic.innerHTML=rec?STOP:MIC;
-  mic.style.cssText='width:44px;height:44px;flex-shrink:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:'+(rec?'#d62839;color:#fff':'#fde8ea;color:#c92f4f');
-  on(mic,()=>record(mic));$('[aria-label=Send]',r).before(mic);
+  const mic=document.createElement('button');mic.type='button';mic.setAttribute('aria-label','Voice note');mic.innerHTML=MIC;
+  mic.style.cssText='width:44px;height:44px;flex-shrink:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fde8ea;color:#c92f4f';
+  on(mic,record);$('[aria-label=Send]',r).before(mic);
 };
 if(location.hash==='#Chat')draw();
