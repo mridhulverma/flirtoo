@@ -50,7 +50,7 @@ async function share(){
     let changed=false,loved=false;
     for(const r of rows){
       S.cursor=r.updated;
-      if(r.kind==='avatar'){const p=r.data?.img||'';if(r.author!==S.uid&&S.pphoto!==p){S.pphoto=p;changed=true}continue}
+      if(r.kind==='avatar'){const p=r.data?.img||'';if(r.author!==S.uid&&S.pphoto!==p){S.pphoto=p;changed=true}else if(r.author===S.uid&&!S.photo&&p){S.photo=p;changed=true}continue}
       if(!KINDS.includes(r.kind))continue;
       const key=r.kind+':'+r.id,list=S[r.kind],i=list.findIndex(o=>o.id===r.id);
       if(!r.data){if(i>=0){list.splice(i,1);changed=true}delete S.shadow[key];continue}
@@ -70,7 +70,7 @@ async function share(){
     points();save();
     if(loved){hearts();say(S.partner+' sent you love ♥')}
     const page=location.hash.slice(1);
-    if(changed&&['Main','Snaps','Chat','Plans','Dates','Notes'].includes(page)){
+    if(changed&&['Main','Snaps','Chat','Plans','Dates','Notes','Profile'].includes(page)){
       const a=$('[aria-label=Message]'),text=a?.value,focus=a&&document.activeElement===a;
       draw();
       const b=$('[aria-label=Message]');if(b&&text){b.value=text}if(b&&focus)b.focus();
