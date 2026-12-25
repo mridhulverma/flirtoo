@@ -105,21 +105,30 @@ function joinRoom(){
 }
 const tell=(type,more)=>room&&call&&room.send({type:'broadcast',event:'call',payload:{type,id:call.id,video:call.video,...more}});
 
+const icon=d=>'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
+const phone='<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.7 2.8a2 2 0 0 1-.5 2L8.1 9.9a16 16 0 0 0 6 6l1.4-1.2a2 2 0 0 1 2-.5l2.8.7a2 2 0 0 1 1.7 2z"/>';
+const mic='<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',cam='<rect x="2" y="6" width="14" height="12" rx="3"/><path d="m16 11 6-4v10l-6-4"/>',slash='<path d="M3 3l18 18"/>';
+const ICONS={Mute:mic,Unmute:mic+slash,'Camera off':cam,'Camera on':cam+slash,End:'<g transform="rotate(135 12 12)">'+phone+'</g>',Decline:'<g transform="rotate(135 12 12)">'+phone+'</g>',Accept:phone};
+const glass='border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);';
+const face_=(b,label)=>{b.innerHTML=icon(ICONS[label]);b.setAttribute('aria-label',label);b.nextSibling.textContent=label};
 function callUI(text,buttons){
   let v=call.ui;
   if(!v){
     v=call.ui=document.createElement('div');
-    v.style.cssText='position:fixed;inset:0;z-index:99;background:#2b1a24;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:48px 16px 32px;font:700 18px DM Sans,sans-serif';
-    v.innerHTML='<video autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video><video autoplay playsinline muted style="position:absolute;right:12px;top:110px;width:28%;border-radius:12px"></video><div style="position:relative;text-align:center;text-shadow:0 1px 4px #000"><div style="font-size:28px"></div><p></p></div><div style="position:relative;display:flex;gap:12px;flex-wrap:wrap;justify-content:center"></div>';
+    v.style.cssText='position:fixed;inset:0;z-index:99;background:linear-gradient(165deg,#8f1f37,#2b1a24 70%);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:48px 16px 32px;font:700 16px DM Sans,sans-serif';
+    v.innerHTML='<video autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0"></video><video autoplay playsinline muted style="position:absolute;right:14px;top:130px;width:28%;border-radius:18px;border:2px solid rgba(255,255,255,.5);box-shadow:0 8px 24px rgba(0,0,0,.4);transform:scaleX(-1);opacity:0"></video><div style="position:relative;text-align:center;padding:10px 28px;border-radius:26px;background:rgba(0,0,0,.2);'+glass+'"><div style="font-size:26px"></div><div style="font-size:14px;opacity:.85"></div></div><div style="position:absolute;top:38%;width:128px;height:128px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:54px;background:rgba(255,255,255,.15);'+glass+'"></div><div style="position:relative;display:flex;gap:22px;justify-content:center;padding:14px 22px;border-radius:36px;background:rgba(255,255,255,.12);box-shadow:0 8px 32px rgba(0,0,0,.3);'+glass+'"></div>';
     document.body.append(v);
+    // show each video only once it has a picture, so Android never draws its play icon
+    for(const e of [v.children[0],v.children[1]]){e.poster='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';const vid=call.video;e.onresize=()=>{if(vid&&e.videoWidth){e.style.opacity=1;if(e===v.children[0])v.children[3].hidden=true,v.children[3].style.display='none'}}}
   }
-  const[,,head,bar]=v.children;
+  const[,,head,av,bar]=v.children;
   head.children[0].textContent=S.partner;head.children[1].textContent=text;
-  bar.replaceChildren(...buttons.map(([label,fn,color])=>{const b=document.createElement('button');b.textContent=label;b.style.cssText='min-height:52px;padding:0 22px;border:0;border-radius:26px;color:#fff;font:700 16px DM Sans,sans-serif;background:'+(color||'#6b5c6d');b.onclick=()=>fn(b);return b}));
+  if(S.pphoto){av.textContent='';av.style.background='url('+S.pphoto+') center/cover'}else av.textContent=(S.partner[0]||'?').toUpperCase();
+  bar.replaceChildren(...buttons.map(([label,fn,color])=>{const w=document.createElement('div'),b=document.createElement('button'),t=document.createElement('span');w.style.cssText='display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px';b.style.cssText='width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;'+glass+'background:'+(color?color+'cc':'rgba(255,255,255,.18)');w.append(b,t);face_(b,label);b.onclick=()=>fn(b);return w}));
 }
 const red='#d62839',hang=()=>{tell('end');finish()};
 function live_(text){
-  const toggle=(kind,off,on_)=>b=>{const t=call.stream.getTracks().find(t=>t.kind===kind);t.enabled=!t.enabled;b.textContent=t.enabled?off:on_};
+  const toggle=(kind,off,on_)=>b=>{const t=call.stream.getTracks().find(t=>t.kind===kind);t.enabled=!t.enabled;face_(b,t.enabled?off:on_)};
   callUI(text,[['Mute',toggle('audio','Mute','Unmute')],...(call.video?[['Camera off',toggle('video','Camera off','Camera on')]]:[]),['End',hang,red]]);
 }
 function finish(msg){
