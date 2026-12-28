@@ -58,7 +58,7 @@ async function share(){
       if(S.shadow[key]===json)continue;
       if(i>=0&&pack(list[i])!==S.shadow[key])continue; // I just edited it, mine is sent next
       const mine=r.author===S.uid,o={...r.data,id:r.id};
-      if(r.kind==='msgs'){o.me=mine?1:0;if(o.love&&!mine&&i<0&&!S.first)loved=true}
+      if(r.kind==='msgs'){o.me=i>=0?list[i].me:mine?1:0;if(o.love&&!mine&&i<0&&!S.first)loved=true}
       if(r.kind==='pix')o.who=mine?'You':S.partner;
       if(r.kind==='notes')o.who=mine?S.name:S.partner;
       if(i>=0)list[i]=o;else list.push(o);
@@ -353,5 +353,88 @@ B.Chat=r=>{
   const mic=document.createElement('button');mic.type='button';mic.setAttribute('aria-label','Voice note');mic.innerHTML=MIC;
   mic.style.cssText='width:44px;height:44px;flex-shrink:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fde8ea;color:#c92f4f';
   on(mic,record);$('[aria-label=Send]',r).before(mic);
+};
+// Step 5: hold a chat message to react, copy it, or add it to Plans
+const EMOJIS=['❤️','😂','😮','😢','🙏','👍'],LISTS=[['When we meet','meet'],['Future list','future'],['Goals','goal']];
+const myReact=()=>'r_'+(S.uid||'me');
+// redraw the chat without losing the scroll position or half-typed text
+function keepChat(){
+  const list=()=>find(document.getElementById('app'),'div','Today')?.parentNode;
+  const top=list()?.scrollTop,text=$('[aria-label=Message]')?.value;
+  redo();
+  const i=$('[aria-label=Message]');if(i&&text)i.value=text;
+  setTimeout(()=>{const b=list();if(b&&top!==undefined)b.scrollTop=top});
+}
+function react(m,emoji){
+  m=S.msgs.find(x=>m.id&&x.id===m.id)||m; // sync may have replaced the object
+  const k=myReact();
+  if(m[k]===emoji)delete m[k];else m[k]=emoji;
+  keepChat();share();
+}
+function copyText(t){
+  const old=()=>{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();const done=document.execCommand('copy');a.remove();say(done?'Copied':'Could not copy.')};
+  navigator.clipboard?navigator.clipboard.writeText(t).then(()=>say('Copied'),old):old();
+}
+function addToPlan(t,c,name){
+  if(S.plans.some(p=>p.c===c&&p.t===t))return say('Already in '+name+'.');
+  S.plans.push({id:Date.now(),c,t,d:'',done:0});
+  keepChat();share();say('Added to '+name);
+}
+function msgMenu(m){
+  if(document.getElementById('msgmenu'))return;
+  const o=document.createElement('div'),box=document.createElement('div'),text=m.voice||m.img||m.call?'':m.t;
+  o.id='msgmenu';
+  o.style.cssText='position:fixed;inset:0;z-index:28;background:rgba(46,32,48,.5);display:flex;align-items:flex-end;justify-content:center';
+  box.style.cssText='width:100%;max-width:430px;box-sizing:border-box;background:#fffaf5;color:#2e2030;border-radius:28px 28px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;font:15px DM Sans,sans-serif';
+  const close=()=>{o.remove();removeEventListener('hashchange',close)};
+  const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='min-height:50px;border-radius:25px;border:0;font:700 15px DM Sans,sans-serif;background:#fdecef;color:#2e2030';b.onclick=fn;return b};
+  const main=()=>{
+    const row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between';
+    for(const em of EMOJIS){
+      const b=button(em,()=>{close();react(m,em)});
+      b.setAttribute('aria-label','React '+em);
+      b.style.cssText+=';width:48px;min-height:48px;padding:0;border-radius:50%;font-size:24px';
+      if(m[myReact()]===em)b.style.background='#f6b9c6';
+      row.append(b);
+    }
+    box.replaceChildren(row);
+    if(text)box.append(button('Copy',()=>{close();copyText(text)}),button('Add to  ›',lists));
+    box.append(button('Cancel',close));
+  };
+  const lists=()=>{
+    const h=document.createElement('b');h.textContent='Add to';h.style.cssText='font:600 22px Fraunces,serif;color:#c92f4f;text-align:center';
+    box.replaceChildren(h,...LISTS.map(([name,c])=>button(name,()=>{close();addToPlan(text,c,name)})),button('Back',main),button('Cancel',close));
+  };
+  // close on an outside tap, but not on the finger lifting after the long press
+  let outside=false;
+  o.onpointerdown=e=>outside=e.target===o;
+  o.onclick=e=>{if(outside&&e.target===o)close()};
+  main();o.append(box);document.body.append(o);addEventListener('hashchange',close);
+  box.animate([{transform:'translateY(100%)'},{transform:'none'}],{duration:250,easing:'ease-out'});
+}
+function holdMsg(el,m){
+  let t,x,y,held=false;
+  const stop=()=>clearTimeout(t),open=()=>{stop();if(!el.isConnected&&!m.id)return;held=true;navigator.vibrate?.(40);msgMenu(m)};
+  el.style.userSelect=el.style.webkitUserSelect='none';el.style.webkitTouchCallout='none';
+  el.addEventListener('pointerdown',e=>{held=false;stop();if(e.button||e.target.closest('button'))return;x=e.clientX;y=e.clientY;t=setTimeout(open,450)});
+  el.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)stop()});
+  ['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,stop));
+  el.addEventListener('contextmenu',e=>{e.preventDefault();open()});
+  el.addEventListener('click',e=>{if(held){held=false;e.preventDefault();e.stopImmediatePropagation()}},true);
+}
+const chatWithVoice=B.Chat;
+B.Chat=r=>{
+  chatWithVoice(r);
+  const box=find(r,'div','Today').parentNode;
+  S.msgs.forEach((m,i)=>{
+    const e=box.children[i+1];if(!e)return;
+    holdMsg(e,m);
+    const all=Object.keys(m).filter(k=>k.startsWith('r_')).map(k=>m[k]);
+    if(!all.length)return;
+    const chip=document.createElement('span');
+    chip.textContent=[...new Set(all)].join('')+(all.length>1?' '+all.length:'');
+    chip.style.cssText='position:absolute;bottom:-12px;'+(m.me?'right':'left')+':10px;padding:1px 7px;border-radius:12px;background:#fff;color:#2e2030;border:1px solid #f0e0de;font-size:13px;line-height:20px;white-space:nowrap';
+    e.style.position='relative';e.style.marginBottom='12px';e.append(chip);
+  });
 };
 if(location.hash==='#Chat')draw();
