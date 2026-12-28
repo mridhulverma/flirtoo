@@ -57,17 +57,22 @@ draw();sync(true);setInterval(()=>{if(!document.hidden)sync()},5000);
   document.body.append(spin);
   document.documentElement.style.overscrollBehaviorY=document.body.style.overscrollBehaviorY='none';
 
-  let x=0,y=0,dist=0,tracking=false,loading=false;
+  let x=0,y=0,dist=0,tracking=false,loading=false,offset=0,frame=0;
+  const spokes=spin.querySelectorAll('line');
   const header=()=>[...document.querySelectorAll('#app h1')].find(h=>h.textContent.trim()==='Flirtoo')?.parentElement;
   function move(d,smooth){
+    cancelAnimationFrame(frame);offset=d;
     const h=header();if(!h)return spin.style.opacity=0;
     for(let el=h.nextElementSibling;el;el=el.nextElementSibling){
-      el.style.transition=smooth?'transform .25s ease':'none';
-      el.style.transform=d?`translateY(${d}px)`:'';
+      el.style.transition=smooth?'transform .45s cubic-bezier(.22,1,.36,1)':'none';
+      el.style.willChange=d?'transform':'';
+      el.style.transform=d?`translate3d(0,${d}px,0)`:'';
     }
     spin.style.top=h.getBoundingClientRect().bottom+12+'px';
-    spin.style.opacity=Math.min(d/LIMIT,1);
-    if(!loading)spin.firstChild.style.transform=`rotate(${d*4}deg)`;
+    spin.style.transition=smooth?'opacity .3s ease,transform .3s ease':'none';
+    spin.style.opacity=d?Math.min(d/30,1):0;
+    spin.style.transform=`scale(${d?.6+.4*Math.min(d/LIMIT,1):.6})`;
+    spokes.forEach((l,i)=>l.style.visibility=loading||i<d/LIMIT*8?'visible':'hidden');
   }
 
   addEventListener('touchstart',e=>{
@@ -80,8 +85,10 @@ draw();sync(true);setInterval(()=>{if(!document.hidden)sync()},5000);
     const dx=e.touches[0].clientX-x,dy=e.touches[0].clientY-y;
     if(!dist&&(dy<=0||Math.abs(dx)>dy)){if(Math.abs(dx)>8||dy<-8)tracking=false;return}
     e.preventDefault();
-    dist=Math.max(.1,Math.min(dy*.5,110));
-    move(dist);
+    const before=dist;
+    dist=Math.max(.1,130*(1-Math.exp(-Math.max(dy,0)/230))); // rubber band: harder the further you pull
+    if(before<LIMIT&&dist>=LIMIT)navigator.vibrate?.(10);
+    cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>move(dist));
   },{passive:false});
 
   async function end(e){
@@ -92,14 +99,16 @@ draw();sync(true);setInterval(()=>{if(!document.hidden)sync()},5000);
     try{
       if(!navigator.onLine)say('Check your internet connection.');
       else await Promise.race([
-        (async()=>{await sync(true);draw()})(),
+        sync(true),
         new Promise(r=>setTimeout(r,8000))
       ]);
-      await new Promise(r=>setTimeout(r,500));
+      await new Promise(r=>setTimeout(r,600));
     }finally{
       turn.cancel();loading=false;move(0,true);
     }
   }
+  // If the page is redrawn while refreshing, keep the new content where the old one was.
+  new MutationObserver(()=>{if(offset)move(offset)}).observe(document.getElementById('app'),{childList:true,subtree:true});
   addEventListener('touchend',end);
   addEventListener('touchcancel',end);
 })();
