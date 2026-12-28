@@ -9,11 +9,20 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      - name: Put app files in www
+        run: |
+          mkdir -p www
+          cp index.html config.js cloud.js share.js supabase.js back.js www/
       - run: npm install
       - run: npx cap add android
+      - name: Make app icon
+        run: |
+          mkdir -p assets
+          cp icon.png assets/logo.png
+          npx --yes @capacitor/assets@3.0.5 generate --android --iconBackgroundColor '#feccde' --splashBackgroundColor '#feccde'
       - name: Add permissions
         run: |
-          for p in CAMERA ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION VIBRATE; do
+          for p in CAMERA RECORD_AUDIO MODIFY_AUDIO_SETTINGS ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION VIBRATE; do
             sed -i "s#</manifest>#    <uses-permission android:name=\"android.permission.$p\" />\n</manifest>#" android/app/src/main/AndroidManifest.xml
           done
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
