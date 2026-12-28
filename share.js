@@ -37,7 +37,7 @@ async function share(){
         if(was===now)continue;
         const row={link:S.link,kind,id:o.id};
         if(was===undefined)await ok(db.from('items').upsert({...row,data:JSON.parse(now)},{ignoreDuplicates:true}));
-        else await ok(db.from('items').update({data:JSON.parse(now)}).match(row));
+        else await ok(db.from('items').update({data:JSON.parse(now)}).match(row).not('data','is',null));
         S.shadow[key]=now;
       }
       for(const key of Object.keys(S.shadow))if(key.startsWith(kind+':')&&!here.has(key)){
@@ -354,20 +354,23 @@ B.Chat=r=>{
   mic.style.cssText='width:44px;height:44px;flex-shrink:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fde8ea;color:#c92f4f';
   on(mic,record);$('[aria-label=Send]',r).before(mic);
 };
-// Step 5: hold a chat message to react, copy it, or add it to Plans
-const EMOJIS=['❤️','😂','😮','😢','🙏','👍'],LISTS=[['When we meet','meet'],['Future list','future'],['Goals','goal']];
+// Step 5: hold a chat message for reactions and actions
+const EMOJIS=['❤️','😂','😮','😢','😡','👍'],LISTS=[['When we meet','meet'],['Future list','future'],['Goals','goal']];
+const MORE_EMOJIS='🥰 😘 😍 🤗 😊 😉 😁 🤣 😅 😭 🥺 😔 😴 🤔 🙄 😳 😱 🤯 😎 🥳 😋 🤤 😏 😬 🙏 👏 🙌 👎 👌 🤝 💪 🫶 💋 💕 💔 💯 🔥 ✨ 🎉 🌹 ☕ 🍕'.split(' ');
+let replyTo=null,editing=null;
 const myReact=()=>'r_'+(S.uid||'me');
+const current=m=>S.msgs.find(x=>m.id&&x.id===m.id)||m; // sync may have replaced the object
+const msgText=m=>!m?'Message unsent':m.voice?'🎤 Voice note':m.img?'📷 Photo':m.t;
+const chatList=()=>find(document.getElementById('app'),'div','Today')?.parentNode;
 // redraw the chat without losing the scroll position or half-typed text
-function keepChat(){
-  const list=()=>find(document.getElementById('app'),'div','Today')?.parentNode;
-  const top=list()?.scrollTop,text=$('[aria-label=Message]')?.value;
+function keepChat(clear){
+  const top=chatList()?.scrollTop,text=$('[aria-label=Message]')?.value;
   redo();
-  const i=$('[aria-label=Message]');if(i&&text)i.value=text;
-  setTimeout(()=>{const b=list();if(b&&top!==undefined)b.scrollTop=top});
+  const i=$('[aria-label=Message]');if(i&&text&&!clear)i.value=text;
+  setTimeout(()=>{const b=chatList();if(b&&top!==undefined)b.scrollTop=top});
 }
 function react(m,emoji){
-  m=S.msgs.find(x=>m.id&&x.id===m.id)||m; // sync may have replaced the object
-  const k=myReact();
+  m=current(m);const k=myReact();
   if(m[k]===emoji)delete m[k];else m[k]=emoji;
   keepChat();share();
 }
@@ -375,46 +378,106 @@ function copyText(t){
   const old=()=>{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();const done=document.execCommand('copy');a.remove();say(done?'Copied':'Could not copy.')};
   navigator.clipboard?navigator.clipboard.writeText(t).then(()=>say('Copied'),old):old();
 }
+async function forward(t){
+  const native=window.Capacitor?.Plugins?.Share;
+  try{
+    if(native)await native.share({text:t});
+    else if(navigator.share)await navigator.share({text:t});
+    else copyText(t);
+  }catch(e){console.warn(e)} // closing the share sheet also lands here
+}
 function addToPlan(t,c,name){
   if(S.plans.some(p=>p.c===c&&p.t===t))return say('Already in '+name+'.');
   S.plans.push({id:Date.now(),c,t,d:'',done:0});
   keepChat();share();say('Added to '+name);
 }
-function msgMenu(m){
+function startReply(m){
+  m=current(m);if(!m.id){m.id=newId();save()}
+  const wasEditing=editing;replyTo=m.id;editing=null;keepChat(wasEditing);$('[aria-label=Message]')?.focus();
+}
+function startEdit(m){
+  m=current(m);if(!m.id){m.id=newId();save()}
+  editing=m.id;replyTo=null;keepChat();
+  const i=$('[aria-label=Message]');if(i){i.value=m.t;i.focus()}
+}
+function unsend(m){
+  sheet('Unsend this message?','It will be removed for both of you.',[['Unsend',()=>{
+    const x=current(m);S.msgs=S.msgs.filter(o=>o!==x);
+    if(replyTo===x.id)replyTo=null;
+    const wasEditing=editing===x.id;if(wasEditing)editing=null;
+    keepChat(wasEditing);share();
+  },1]]);
+}
+function hideForMe(m){
+  m=current(m);if(!m.id){m.id=newId()}
+  (S.hidden||(S.hidden=[])).push(m.id);keepChat();share();
+}
+function sendMsg(){
+  const i=$('[aria-label=Message]'),t=i?.value.trim();if(!t)return;
+  if(editing){
+    const m=S.msgs.find(x=>x.id===editing);editing=null;
+    if(m&&m.t!==t){m.t=t;m.edited=1}
+    keepChat(true);
+  }else{
+    const msg={t,me:1,at:now()};
+    if(replyTo){msg.reply=replyTo;msg.replyMine=S.msgs.find(x=>x.id===replyTo)?.me?1:0;msg.by=S.uid||'me';replyTo=null}
+    S.msgs.push(msg);redo();
+  }
+  share();
+}
+const PATHS={
+  Reply:'<path d="M9 7L4 12l5 5M4 12h9a7 7 0 0 1 7 7"/>',
+  Edit:'<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
+  Forward:'<path d="M3 4h18l-9 17-2-8zM10 13l11-9"/>',
+  Copy:'<rect x="9" y="8" width="11" height="13" rx="3"/><path d="M15 4H8a3 3 0 0 0-3 3v9"/>',
+  'Delete for you':'<path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  Unsend:'<circle cx="12" cy="12" r="9"/><path d="M9 8l-3 3 3 3M6 11h8a3 3 0 0 1 0 6h-2"/>',
+  More:'<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+  Back:'<path d="M15 5l-7 7 7 7"/>',
+  list:'<path d="M12 5v14M5 12h14"/>'
+};
+const svg=n=>'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+PATHS[n]+'</svg>';
+function msgMenu(m,el){
   if(document.getElementById('msgmenu'))return;
-  const o=document.createElement('div'),box=document.createElement('div'),text=m.voice||m.img||m.call?'':m.t;
+  const o=document.createElement('div'),wrap=document.createElement('div'),bar=document.createElement('div'),menu=document.createElement('div');
+  const text=m.voice||m.img||m.call?'':m.t,mine=!!m.me,dark='background:#17131b;color:#fff;';
   o.id='msgmenu';
-  o.style.cssText='position:fixed;inset:0;z-index:28;background:rgba(46,32,48,.5);display:flex;align-items:flex-end;justify-content:center';
-  box.style.cssText='width:100%;max-width:430px;box-sizing:border-box;background:#fffaf5;color:#2e2030;border-radius:28px 28px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;font:15px DM Sans,sans-serif';
+  o.style.cssText='position:fixed;inset:0;z-index:28;background:rgba(29,20,31,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font:15px DM Sans,sans-serif';
+  wrap.style.cssText='position:absolute;left:max(12px,calc(50% - 200px));right:max(12px,calc(50% - 200px));display:flex;flex-direction:column;gap:10px;max-height:calc(100% - 24px);overflow:auto;align-items:'+(mine?'flex-end':'flex-start');
+  bar.style.cssText=dark+'flex:none;box-sizing:border-box;width:100%;max-width:360px;display:flex;flex-wrap:wrap;justify-content:space-between;padding:6px 8px;border-radius:30px';
+  menu.style.cssText=dark+'flex:none;min-width:210px;padding:8px 0;border-radius:22px;display:flex;flex-direction:column';
   const close=()=>{o.remove();removeEventListener('hashchange',close)};
-  const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='min-height:50px;border-radius:25px;border:0;font:700 15px DM Sans,sans-serif;background:#fdecef;color:#2e2030';b.onclick=fn;return b};
+  const emoji=(label,fn,aria)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-label',aria);b.style.cssText='width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:#fff;font-size:27px;cursor:pointer';if(m[myReact()]===label)b.style.background='rgba(255,255,255,.2)';b.onclick=fn;return b};
+  const pickEmoji=em=>emoji(em,()=>{close();react(m,em)},'React '+em);
+  bar.append(...EMOJIS.map(pickEmoji),emoji('＋',()=>{bar.replaceChildren(...MORE_EMOJIS.map(pickEmoji));bar.style.justifyContent='flex-start';menu.style.display='none';copy.style.display='none';place_()},'More reactions'));
+  const item=(label,fn,icon=label,red)=>{const b=document.createElement('button');b.type='button';b.innerHTML=svg(icon)+'<span></span>';b.lastChild.textContent=label;b.style.cssText='display:flex;align-items:center;gap:14px;min-height:46px;padding:0 18px;border:0;background:none;font:700 15px DM Sans,sans-serif;text-align:left;cursor:pointer;color:'+(red?'#ff6b7a':'#fff');b.onclick=fn;return b};
+  const act=(label,fn,red)=>item(label,()=>{close();fn()},label,red);
+  const when=document.createElement('div');when.textContent=m.at+(m.edited?' · Edited':'');when.style.cssText='font-size:12px;color:#a99fae;padding:4px 18px';
   const main=()=>{
-    const row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between';
-    for(const em of EMOJIS){
-      const b=button(em,()=>{close();react(m,em)});
-      b.setAttribute('aria-label','React '+em);
-      b.style.cssText+=';width:48px;min-height:48px;padding:0;border-radius:50%;font-size:24px';
-      if(m[myReact()]===em)b.style.background='#f6b9c6';
-      row.append(b);
-    }
-    box.replaceChildren(row);
-    if(text)box.append(button('Copy',()=>{close();copyText(text)}),button('Add to  ›',lists));
-    box.append(button('Cancel',close));
+    const items=[when,act('Reply',()=>startReply(m))];
+    if(mine&&text&&!m.love)items.push(act('Edit',()=>startEdit(m)));
+    if(text)items.push(act('Forward',()=>forward(text)),act('Copy',()=>copyText(text)));
+    items.push(act('Delete for you',()=>hideForMe(m)));
+    if(mine&&!m.call)items.push(act('Unsend',()=>unsend(m),true));
+    if(text)items.push(item('More  ›',()=>{menu.replaceChildren(item('Back',main),...LISTS.map(([name,c])=>item('Add to '+name,()=>{close();addToPlan(text,c,name)},'list')));place_()},'More'));
+    menu.replaceChildren(...items);
+    if(o.isConnected)place_();
   };
-  const lists=()=>{
-    const h=document.createElement('b');h.textContent='Add to';h.style.cssText='font:600 22px Fraunces,serif;color:#c92f4f;text-align:center';
-    box.replaceChildren(h,...LISTS.map(([name,c])=>button(name,()=>{close();addToPlan(text,c,name)})),button('Back',main),button('Cancel',close));
-  };
-  // close on an outside tap, but not on the finger lifting after the long press
-  let outside=false;
-  o.onpointerdown=e=>outside=e.target===o;
-  o.onclick=e=>{if(outside&&e.target===o)close()};
-  main();o.append(box);document.body.append(o);addEventListener('hashchange',close);
-  box.animate([{transform:'translateY(100%)'},{transform:'none'}],{duration:250,easing:'ease-out'});
+  // a copy of the held message stays visible between the reactions and the menu
+  const copy=el.cloneNode(true);
+  copy.style.cssText+=';flex:none;margin:0;max-height:28vh;overflow:hidden;pointer-events:none;align-self:'+(mine?'flex-end':'flex-start');
+  const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.style.display='none';cancel.onclick=close; // for the phone Back button
+  const anchor=el.getBoundingClientRect().top;
+  function place_(){const room_=innerHeight-wrap.offsetHeight-12;wrap.style.top=Math.max(12,Math.min(anchor-bar.offsetHeight-10,room_))+'px'}
+  let outside=false; // ignore the finger lifting after the long press
+  o.onpointerdown=e=>outside=e.target===o||e.target===wrap;
+  o.onclick=e=>{if(outside&&(e.target===o||e.target===wrap))close()};
+  main();wrap.append(bar,copy,menu);o.append(wrap,cancel);document.body.append(o);place_();addEventListener('hashchange',close);
+  o.animate([{opacity:0},{opacity:1}],{duration:160});
 }
 function holdMsg(el,m){
   let t,x,y,held=false;
-  const stop=()=>clearTimeout(t),open=()=>{stop();if(!el.isConnected&&!m.id)return;held=true;navigator.vibrate?.(40);msgMenu(m)};
+  const stop=()=>clearTimeout(t),open=()=>{stop();held=true;navigator.vibrate?.(40);msgMenu(current(m),el.isConnected?el:el.cloneNode(true))};
   el.style.userSelect=el.style.webkitUserSelect='none';el.style.webkitTouchCallout='none';
   el.addEventListener('pointerdown',e=>{held=false;stop();if(e.button||e.target.closest('button'))return;x=e.clientX;y=e.clientY;t=setTimeout(open,450)});
   el.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)stop()});
@@ -425,9 +488,22 @@ function holdMsg(el,m){
 const chatWithVoice=B.Chat;
 B.Chat=r=>{
   chatWithVoice(r);
-  const box=find(r,'div','Today').parentNode;
+  const box=find(r,'div','Today').parentNode,hidden=S.hidden||[],rows=S.msgs.map((m,i)=>box.children[i+1]);
   S.msgs.forEach((m,i)=>{
-    const e=box.children[i+1];if(!e)return;
+    const e=rows[i];if(!e)return;
+    if(hidden.includes(m.id)){e.style.display='none';return}
+    if(m.edited)e.lastElementChild.textContent='Edited · '+m.at;
+    if(m.reply){
+      const at=S.msgs.findIndex(x=>x.id===m.reply),orig=S.msgs[at],gone=!orig||hidden.includes(m.reply);
+      const q=document.createElement('div'),who=document.createElement('b'),line=document.createElement('div');
+      const mineQuoted=orig?orig.me:(m.me?m.replyMine:1-m.replyMine);
+      who.textContent=m.me?(mineQuoted?'You replied to yourself':'You replied to '+S.partner):(mineQuoted?'Replied to you':S.partner+' replied to themselves');
+      line.textContent=gone&&orig?'Message deleted':msgText(orig);
+      who.style.cssText='display:block;font-size:11px';line.style.cssText='overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+      q.style.cssText='margin-bottom:6px;padding:5px 9px;border-radius:10px;background:rgba(127,90,120,.18);font-size:13px';
+      q.append(who,line);e.prepend(q);
+      if(!gone)q.onclick=()=>{rows[at]?.scrollIntoView({block:'center',behavior:'smooth'});rows[at]?.animate([{filter:'brightness(.7)'},{filter:'none'}],{duration:900})};
+    }
     holdMsg(e,m);
     const all=Object.keys(m).filter(k=>k.startsWith('r_')).map(k=>m[k]);
     if(!all.length)return;
@@ -436,5 +512,18 @@ B.Chat=r=>{
     chip.style.cssText='position:absolute;bottom:-12px;'+(m.me?'right':'left')+':10px;padding:1px 7px;border-radius:12px;background:#fff;color:#2e2030;border:1px solid #f0e0de;font-size:13px;line-height:20px;white-space:nowrap';
     e.style.position='relative';e.style.marginBottom='12px';e.append(chip);
   });
+  // sending also handles replies and edits
+  const input=$('[aria-label=Message]',r),old=$('[aria-label=Send]',r),send=old.cloneNode(true);
+  old.replaceWith(send);on(send,sendMsg);input.onkeydown=e=>e.key==='Enter'&&sendMsg();
+  const target=S.msgs.find(x=>x.id===(editing||replyTo));
+  if(!target){editing=replyTo=null;return}
+  const bar=document.createElement('div'),label=document.createElement('div'),x=document.createElement('button');
+  bar.style.cssText='display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-radius:16px;background:#fdecef;font-size:13px';
+  label.style.cssText='flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+  label.textContent=editing?'Editing message':'Replying to '+(target.me?'yourself':S.partner)+': '+msgText(target);
+  x.type='button';x.textContent='✕';x.setAttribute('aria-label',editing?'Cancel edit':'Cancel reply');x.style.cssText='width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:#c92f4f';
+  on(x,()=>{const was=editing;editing=replyTo=null;keepChat(was)});
+  bar.append(label,x);input.parentNode.before(bar);
 };
+addEventListener('hashchange',()=>{if(location.hash!=='#Chat')editing=replyTo=null});
 if(location.hash==='#Chat')draw();
