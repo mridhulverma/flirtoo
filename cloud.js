@@ -46,3 +46,60 @@ B.DeleteAccount=r=>on(find(r,'a','Delete my account'),guard(async()=>{const v=ne
 window.cloudPassword=p=>guard(async()=>{await ok(db.auth.updateUser({password:p}));say('Password saved.');go('Privacy')})();
 if(!S.uid){S=blank();save()}
 draw();sync(true);setInterval(()=>{if(!document.hidden)sync()},5000);
+
+// Pull down on the home page to refresh.
+(()=>{
+  const LIMIT=70;
+  const spin=document.createElement('div');
+  spin.style.cssText='position:fixed;left:50%;width:28px;height:28px;margin-left:-14px;z-index:50;pointer-events:none;opacity:0';
+  spin.innerHTML='<svg width="28" height="28" viewBox="-12 -12 24 24" stroke="#c92f4f" stroke-width="2.4" stroke-linecap="round">'+
+    [0,1,2,3,4,5,6,7].map(i=>`<line y1="-5" y2="-10" transform="rotate(${i*45})" opacity="${(i+1)/8}"/>`).join('')+'</svg>';
+  document.body.append(spin);
+  document.documentElement.style.overscrollBehaviorY=document.body.style.overscrollBehaviorY='none';
+
+  let x=0,y=0,dist=0,tracking=false,loading=false;
+  const header=()=>[...document.querySelectorAll('#app h1')].find(h=>h.textContent.trim()==='Flirtoo')?.parentElement;
+  function move(d,smooth){
+    const h=header();if(!h)return spin.style.opacity=0;
+    for(let el=h.nextElementSibling;el;el=el.nextElementSibling){
+      el.style.transition=smooth?'transform .25s ease':'none';
+      el.style.transform=d?`translateY(${d}px)`:'';
+    }
+    spin.style.top=h.getBoundingClientRect().bottom+12+'px';
+    spin.style.opacity=Math.min(d/LIMIT,1);
+    if(!loading)spin.firstChild.style.transform=`rotate(${d*4}deg)`;
+  }
+
+  addEventListener('touchstart',e=>{
+    tracking=!loading&&e.touches.length===1&&scrollY<=0&&!!e.target.closest('#app')&&!!header();
+    if(tracking){x=e.touches[0].clientX;y=e.touches[0].clientY;dist=0}
+  },{passive:true});
+
+  addEventListener('touchmove',e=>{
+    if(!tracking)return;
+    const dx=e.touches[0].clientX-x,dy=e.touches[0].clientY-y;
+    if(!dist&&(dy<=0||Math.abs(dx)>dy)){if(Math.abs(dx)>8||dy<-8)tracking=false;return}
+    e.preventDefault();
+    dist=Math.max(.1,Math.min(dy*.5,110));
+    move(dist);
+  },{passive:false});
+
+  async function end(e){
+    if(!tracking)return;tracking=false;
+    if(e.type==='touchcancel'||dist<LIMIT)return move(0,true);
+    loading=true;move(LIMIT,true);
+    const turn=spin.firstChild.animate([{transform:'rotate(0deg)'},{transform:'rotate(360deg)'}],{duration:800,iterations:Infinity,easing:'steps(8)'});
+    try{
+      if(!navigator.onLine)say('Check your internet connection.');
+      else await Promise.race([
+        (async()=>{await sync(true);draw()})(),
+        new Promise(r=>setTimeout(r,8000))
+      ]);
+      await new Promise(r=>setTimeout(r,500));
+    }finally{
+      turn.cancel();loading=false;move(0,true);
+    }
+  }
+  addEventListener('touchend',end);
+  addEventListener('touchcancel',end);
+})();
