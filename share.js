@@ -393,7 +393,11 @@ function addToPlan(t,c,name){
 }
 function startReply(m){
   m=current(m);if(!m.id){m.id=newId();save()}
-  const wasEditing=editing;replyTo=m.id;editing=null;keepChat(wasEditing);$('[aria-label=Message]')?.focus();
+  const input=$('[aria-label=Message]');if(!input)return;
+  if(editing)input.value='';
+  replyTo=m.id;editing=null;
+  showChatContext(input);
+  input.focus({preventScroll:true});
 }
 function startEdit(m){
   m=current(m);if(!m.id){m.id=newId();save()}
@@ -476,19 +480,79 @@ function msgMenu(m,el){
   o.animate([{opacity:0},{opacity:1}],{duration:160});
 }
 function holdMsg(el,m){
-  let t,x,y,held=false;
-  const stop=()=>clearTimeout(t),open=()=>{stop();held=true;navigator.vibrate?.(40);msgMenu(current(m),el.isConnected?el:el.cloneNode(true))};
+  let press=null,skipClick=false;
   el.style.userSelect=el.style.webkitUserSelect='none';el.style.webkitTouchCallout='none';
-  el.addEventListener('pointerdown',e=>{held=false;stop();if(e.button||e.target.closest('button'))return;x=e.clientX;y=e.clientY;t=setTimeout(open,450)});
-  el.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)stop()});
-  ['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,stop));
-  el.addEventListener('contextmenu',e=>{e.preventDefault();open()});
-  el.addEventListener('click',e=>{if(held){held=false;e.preventDefault();e.stopImmediatePropagation()}},true);
+  el.style.position='relative';el.style.overflowWrap='anywhere';
+  const image=$('img',el);if(image)image.draggable=false;
+  el.addEventListener('pointerdown',e=>{
+    // The page's swipe-back gesture only owns presses outside message bubbles.
+    e.stopPropagation();
+    if(!e.isPrimary||press)return;
+    skipClick=false;
+    if(e.button||e.target.closest('button,a,input'))return;
+    // Capture on the original child so a tap on a quote still jumps to its source.
+    e.target.setPointerCapture(e.pointerId);
+    const p=press={id:e.pointerId,x:e.clientX,y:e.clientY,
+      limit:Math.min(52,Math.max(26,innerWidth-e.clientX-6))};
+    // Wait for release before opening actions. Even a long hold can become a reply.
+    p.timer=setTimeout(()=>{
+      if(!el.isConnected)return;
+      p.held=true;el.style.boxShadow='0 0 0 3px rgba(201,47,79,.22)';
+      navigator.vibrate?.(20);
+    },450);
+  });
+  el.addEventListener('pointermove',e=>{
+    const p=press;if(!p||e.pointerId!==p.id)return;
+    const dx=e.clientX-p.x,dy=Math.abs(e.clientY-p.y);
+    if(!p.arrow){
+      if(Math.hypot(dx,dy)<10)return;
+      clearTimeout(p.timer);el.style.boxShadow='';skipClick=true;
+      if(dx<dy*1.3){press=null;return} // leave vertical scrolling to the browser
+      const a=p.arrow=document.createElement('span');
+      a.setAttribute('aria-hidden','true');a.innerHTML=svg('Reply');
+      a.style.cssText='position:absolute;left:-42px;top:50%;margin-top:-17px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;pointer-events:none';
+      el.append(a);
+    }
+    const progress=Math.max(0,Math.min(1,dx/p.limit)),ready=progress===1;
+    const shift=progress*p.limit+Math.min(14,Math.max(0,dx-p.limit)*.2);
+    el.style.transform='translateX('+shift+'px)';
+    p.arrow.style.opacity=progress;
+    p.arrow.style.transform='scale('+(.65+.35*progress)+')';
+    p.arrow.style.background=ready?'#c92f4f':'#fdecef';
+    p.arrow.style.color=ready?'#fff':'#c92f4f';
+    if(ready&&!p.ready)navigator.vibrate?.(12);
+    p.ready=ready;
+  });
+  function finish(e){
+    const p=press;if(!p||e.pointerId!==p.id)return;
+    press=null;clearTimeout(p.timer);el.style.boxShadow='';
+    if(p.arrow){
+      p.arrow.remove();
+      const transform=el.style.transform;el.style.transform='';
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        el.animate([{transform},{transform:'none'}],{duration:160,easing:'ease-out'});
+    }
+    if(e.type!=='pointerup'||!el.isConnected)return;
+    if(p.arrow){
+      if(p.ready&&e.clientX-p.x>=p.limit)startReply(m);
+    }else if(p.held){
+      skipClick=true;msgMenu(current(m),el);
+    }
+  }
+  ['pointerup','pointercancel','lostpointercapture'].forEach(n=>el.addEventListener(n,finish));
+  el.addEventListener('contextmenu',e=>{
+    e.preventDefault();
+    if(!press&&e.pointerType!=='touch'&&!e.target.closest('button'))msgMenu(current(m),el);
+  });
+  el.addEventListener('click',e=>{
+    if(skipClick&&e.detail){skipClick=false;e.preventDefault();e.stopImmediatePropagation()}
+  },true);
 }
 const chatWithVoice=B.Chat;
 B.Chat=r=>{
   chatWithVoice(r);
   const box=find(r,'div','Today').parentNode,hidden=S.hidden||[],rows=S.msgs.map((m,i)=>box.children[i+1]);
+  box.style.overflowX='hidden';
   S.msgs.forEach((m,i)=>{
     const e=rows[i];if(!e)return;
     if(hidden.includes(m.id)){e.style.display='none';return}
@@ -515,15 +579,22 @@ B.Chat=r=>{
   // sending also handles replies and edits
   const input=$('[aria-label=Message]',r),old=$('[aria-label=Send]',r),send=old.cloneNode(true);
   old.replaceWith(send);on(send,sendMsg);input.onkeydown=e=>e.key==='Enter'&&sendMsg();
+  showChatContext(input);
+};
+// Change the reply preview without rebuilding the list, losing a draft or stopping audio.
+function showChatContext(input){
+  const previous=input.parentNode.previousElementSibling;
+  if(previous?.hasAttribute('data-chat-context'))previous.remove();
   const target=S.msgs.find(x=>x.id===(editing||replyTo));
   if(!target){editing=replyTo=null;return}
   const bar=document.createElement('div'),label=document.createElement('div'),x=document.createElement('button');
+  bar.dataset.chatContext='';label.setAttribute('role','status');
   bar.style.cssText='display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-radius:16px;background:#fdecef;font-size:13px';
   label.style.cssText='flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
   label.textContent=editing?'Editing message':'Replying to '+(target.me?'yourself':S.partner)+': '+msgText(target);
   x.type='button';x.textContent='✕';x.setAttribute('aria-label',editing?'Cancel edit':'Cancel reply');x.style.cssText='width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:#c92f4f';
-  on(x,()=>{const was=editing;editing=replyTo=null;keepChat(was)});
+  on(x,()=>{if(editing)input.value='';editing=replyTo=null;bar.remove()});
   bar.append(label,x);input.parentNode.before(bar);
-};
+}
 addEventListener('hashchange',()=>{if(location.hash!=='#Chat')editing=replyTo=null});
 if(location.hash==='#Chat')draw();
