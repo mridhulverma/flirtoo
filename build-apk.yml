@@ -15,6 +15,8 @@ jobs:
           cp index.html config.js cloud.js share.js supabase.js back.js www/
       - run: npm install
       - run: npx cap add android
+      - name: Block screenshots in private mode
+        run: cp MainActivity.java android/app/src/main/java/com/flirtoo/app/MainActivity.java
       - name: Make app icon
         run: |
           mkdir -p assets

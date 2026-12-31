@@ -25,7 +25,12 @@ async function share(){
   if(syncing){again=true;return}
   syncing=true;
   try{
-    if(S.shareLink!==S.link){KINDS.forEach(k=>S[k]=[]);S.shadow={};S.cursor='1970-01-01T00:00:00Z';S.shareLink=S.link;S.first=1;S.pphoto='';S.pmood='';delete S.seen}
+    if(S.shareLink!==S.link){KINDS.forEach(k=>S[k]=[]);S.shadow={};S.cursor='1970-01-01T00:00:00Z';S.shareLink=S.link;S.first=1;S.pphoto='';S.pmood='';S.priv=false;S.privAt=0;S.privSent=0;delete S.seen}
+    if(S.privAt&&S.privSent!==S.privAt){
+      const row={link:S.link,kind:'mode',id:parseInt(S.uid.slice(0,8),16)+2},data={on:!!S.priv,at:S.privAt};
+      await ok(db.from('items').upsert({...row,data},{ignoreDuplicates:true}));await ok(db.from('items').update({data}).match(row));S.privSent=data.at;
+    }
+    purge();
     // send my changes
     for(const kind of KINDS){
       const here=new Set();
@@ -52,6 +57,7 @@ async function share(){
       S.cursor=r.updated;
       if(r.kind==='avatar'){const p=r.data?.img||'';if(r.author!==S.uid&&S.pphoto!==p){S.pphoto=p;changed=true}else if(r.author===S.uid&&!S.photo&&p){S.photo=p;changed=true}continue}
       if(r.kind==='mood'){const v=r.data?.mood||'';if(r.author!==S.uid&&S.pmood!==v){S.pmood=v;changed=true}continue}
+      if(r.kind==='mode'){if(r.data&&r.data.at>(S.privAt||0)){setPrivate(r.data.on,r.data.at);S.privSent=r.data.at;changed=true}continue}
       if(!KINDS.includes(r.kind))continue;
       const key=r.kind+':'+r.id,list=S[r.kind],i=list.findIndex(o=>o.id===r.id);
       if(!r.data){if(i>=0){list.splice(i,1);changed=true}delete S.shadow[key];continue}
@@ -66,6 +72,7 @@ async function share(){
       S.shadow[key]=json;changed=true;
     }
     if(rows.length<100)S.first=0;
+    if(purge()){changed=true;again=true}
     KINDS.forEach(k=>S[k].sort((a,b)=>['pix','notes'].includes(k)?b.id-a.id:a.id-b.id));
     S.pix.forEach(p=>p.time=ago(p.id));
     points();save();
@@ -599,3 +606,29 @@ function showChatContext(input){
 }
 addEventListener('hashchange',()=>{if(location.hash!=='#Chat')editing=replyTo=null});
 if(location.hash==='#Chat')draw();
+
+// Private mode: shared by both phones, its messages are deleted when it is switched off
+function purge(){
+  if(S.priv)return false;
+  const n=S.msgs.length;S.msgs=S.msgs.filter(m=>!m.secret);return n!==S.msgs.length;
+}
+const secure=()=>window.SecureScreen?.set(!!(S.priv&&S.in));
+function setPrivate(on,at){
+  if(on&&!S.priv)S.privFrom=newId();
+  S.priv=!!on;S.privAt=at;purge();secure();save();
+}
+setInterval(secure,1000);
+function togglePrivate(){
+  const flip=on=>{setPrivate(on,Math.max(Date.now(),(S.privAt||0)+1));draw();share()};
+  S.priv?sheet('Switch to normal mode?','Private chat and photos will be deleted on both phones.',[['Delete and switch',()=>flip(false),1]]):flip(true);
+}
+const chatBeforePrivate=B.Chat;
+B.Chat=r=>{
+  chatBeforePrivate(r);
+  const box=find(r,'div','Today').parentNode;
+  if(S.priv){
+    const note=document.createElement('div');note.textContent='🔒 Private mode. These messages are deleted when you switch to normal mode.';
+    note.style.cssText='align-self:center;text-align:center;background:#35123A;color:#fff;border-radius:14px;padding:8px 14px;font-size:13px';
+    box.append(note);
+  }
+};
