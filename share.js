@@ -25,7 +25,7 @@ async function share(){
   if(syncing){again=true;return}
   syncing=true;
   try{
-    if(S.shareLink!==S.link){KINDS.forEach(k=>S[k]=[]);S.shadow={};S.cursor='1970-01-01T00:00:00Z';S.shareLink=S.link;S.first=1;S.pphoto='';delete S.seen}
+    if(S.shareLink!==S.link){KINDS.forEach(k=>S[k]=[]);S.shadow={};S.cursor='1970-01-01T00:00:00Z';S.shareLink=S.link;S.first=1;S.pphoto='';S.pmood='';delete S.seen}
     // send my changes
     for(const kind of KINDS){
       const here=new Set();
@@ -51,6 +51,7 @@ async function share(){
     for(const r of rows){
       S.cursor=r.updated;
       if(r.kind==='avatar'){const p=r.data?.img||'';if(r.author!==S.uid&&S.pphoto!==p){S.pphoto=p;changed=true}else if(r.author===S.uid&&!S.photo&&p){S.photo=p;changed=true}continue}
+      if(r.kind==='mood'){const v=r.data?.mood||'';if(r.author!==S.uid&&S.pmood!==v){S.pmood=v;changed=true}continue}
       if(!KINDS.includes(r.kind))continue;
       const key=r.kind+':'+r.id,list=S[r.kind],i=list.findIndex(o=>o.id===r.id);
       if(!r.data){if(i>=0){list.splice(i,1);changed=true}delete S.shadow[key];continue}

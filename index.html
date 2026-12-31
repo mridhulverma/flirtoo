@@ -86,6 +86,19 @@ pix:[['Naina','2h ago','#7a4a3c'],['You','5h ago','#4d5d7a'],['Naina','Yesterday
 plans:[['meet','Try the chai stall from your photo'],['meet','Watch a sunrise together'],['future','Visit the mountains'],['future','Cook dinner together'],['goal','Learn a song on guitar'],['goal','Choose photos for our book']].map((p,i)=>({id:i+1,c:p[0],t:p[1],d:'',done:0})),
 dates:[{id:1,t:'Christmas',d:'2026-12-25'},{id:2,t:'Naina’s birthday',d:'2026-12-29'}],notes:['Some days I just wish you were here to share my chai.'].map(t=>({t,who:'Naina'})),msgs:[{t:'Good morning! Did you have chai yet?',me:0,at:'9:12'}]});
 let S=fresh();try{S=Object.assign(S,JSON.parse(localStorage.flirtoo2||'{}'))}catch(e){}
+const MOODS={Happy:'😊',Loved:'🥰',Missing:'🥺',Sad:'😢',Angry:'😠',Tired:'😴'};
+function moodCard(){const c=document.createElement('div');c.style.cssText='background:#fff;border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px';
+ const h=document.createElement('h2');h.style.cssText='margin:0;font-family:Fraunces,serif;font-size:21px';h.textContent='Your mood';
+ const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:repeat(3,1fr);gap:8px';
+ const note=document.createElement('div');note.style.cssText='font-size:13px;color:#6b5c6d';
+ const paint=()=>{note.textContent=MOODS[S.pmood]?S.partner+' is feeling '+S.pmood+' '+MOODS[S.pmood]:S.partner+' has not set a mood yet';[...row.children].forEach(b=>{const on=b.dataset.k===S.mood;b.style.background=on?'#fdecef':'#fff';const theirs=b.dataset.k===S.pmood;b.style.borderColor=theirs?'#0a84ff':on?'#c92f4f':'#f6e3e1';b.style.boxShadow=theirs?'0 0 0 2px #0a84ff':'none';b.setAttribute('aria-label',b.dataset.k+(theirs?', '+S.partner+'’s mood':''));b.setAttribute('aria-pressed',on)})};
+ Object.entries(MOODS).forEach(([k,e])=>{const b=document.createElement('button');b.type='button';b.dataset.k=k;b.textContent=e+' '+k;b.style.cssText='min-height:44px;border:2px solid;border-radius:14px;cursor:pointer;font:700 13px DM Sans,sans-serif;color:#2e2030';b.onclick=()=>{S.mood=k;save();paint();sendMood()};row.append(b)});
+ c.append(h,row,note);paint();return c}
+async function sendMood(){
+ if(!db||!S.in||!S.link||!S.mood)return;
+ const row={link:S.link,kind:'mood',id:parseInt(S.uid.slice(0,8),16)+1},data={mood:S.mood};
+ try{await ok(db.from('items').upsert({...row,data},{ignoreDuplicates:true}));await ok(db.from('items').update({data}).match(row))}
+ catch(e){console.warn(e);say('Your mood could not be shared.')}}
 const save=()=>{try{localStorage.flirtoo2=JSON.stringify(S)}catch(e){say('Storage is full.')}};
 let filter='All',cat='goal',tab='goal',after='Invite',tm;
 function say(t){const x=$('#toast');x.textContent=t;x.hidden=false;clearTimeout(tm);tm=setTimeout(()=>x.hidden=true,2500)}
@@ -115,7 +128,7 @@ Waiting(r){on(find(r,'a','Approve'),()=>{S.in=1;save();go('Main')})},
 Main(r){find(r,'b','428 days together').textContent=together()+' days together';find(r,'div','Kabir & Naina').textContent=S.name+' & '+S.partner;
 find(r,'div','Jammu to Delhi · 506 km apart').textContent=(S.city||'Add your city')+' to '+(S.pcity||'partner city')+' · '+apart()+' km apart';on(find(r,'button','Send love'),love);on(find(r,'span','View all'),()=>go('Snaps'));
 const g=find(r,'h2','Recent Pixels').parentNode.nextElementSibling,t=g.firstElementChild;g.replaceChildren(...S.pix.slice(0,3).map(p=>{const e=t.cloneNode(true);paint(e,p);$('b',e).textContent=p.who;$('span',e).textContent=p.time;on(e,()=>go('Pixel/'+p.id));return e}));
-const lp=find(r,'h2','Love points').parentNode.parentNode;$('b',lp).textContent='♥ '+S.pts;const bar=$('[role=img]',lp),pc=Math.min(100,S.pts/5);bar.firstElementChild.style.width=pc+'%';bar.setAttribute('aria-label',S.pts+' of 500 points');bar.nextElementSibling.textContent=S.pts<500?(500-S.pts)+' more to unlock a new card theme':'New card theme unlocked';
+const lp=find(r,'h2','Love points').parentNode.parentNode;lp.before(moodCard());$('b',lp).textContent='♥ '+S.pts;const bar=$('[role=img]',lp),pc=Math.min(100,S.pts/5);bar.firstElementChild.style.width=pc+'%';bar.setAttribute('aria-label',S.pts+' of 500 points');bar.nextElementSibling.textContent=S.pts<500?(500-S.pts)+' more to unlock a new card theme':'New card theme unlocked';
 const up=find(r,'h2','Coming up').parentNode.parentNode,row=up.children[1];[...up.children].slice(1).forEach(e=>e.remove());[...S.dates].sort((a,b)=>days(a.d)-days(b.d)).slice(0,2).forEach(d=>{const e=row.cloneNode(true);$('b',e).textContent=d.t;$('b',e).nextElementSibling.textContent=nice(d.d);$('span',e).textContent=when(days(d.d));up.append(e)});
 const box=find(r,'h2','Our plans').parentNode.parentNode;$('a',box).onclick=()=>cat=tab;['meet','future','goal'].forEach((c,i)=>{const b=$$('button',box)[i];b.style.borderBottomColor=c===tab?'#c92f4f':'transparent';b.style.color=c===tab?'#c92f4f':'#6b5c6d';on(b,()=>{tab=c;draw()})});if(S.plans.some(p=>p.c===tab))planBox(box,tab);else $$('label',box).forEach(e=>e.remove());
 const n=S.notes[0],p=$('p',r);p.textContent=n?n.t:'No love notes yet.';p.nextElementSibling.textContent=n?'— '+n.who:''},
@@ -339,11 +352,21 @@ function hero(g,title,ready){const c=el('div','border-radius:30px;padding:34px 2
  return c}
 let drawing=false,live=null; // live = repaint function of the open game page
 document.body.insertAdjacentHTML('beforeend','<template id="Games"><div style="box-sizing:border-box;padding:20px 18px;background:#FFF7FA;color:#35123A;font:15px Nunito,sans-serif;min-height:100vh;display:flex;flex-direction:column;gap:14px"></div></template>');
-const tiles=()=>{const grid=el('div','display:grid;grid-template-columns:1fr 1fr;gap:10px');
+const tiles=(all)=>{const grid=el('div','display:grid;grid-template-columns:1fr 1fr;gap:10px');
  GAMES.forEach(g=>{const t=el('button',`min-height:104px;border:0;border-radius:18px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:4px;cursor:pointer;color:#2e2030;font:13px DM Sans,sans-serif;background:${g.color}`,null,()=>go('Games/'+g.id));
   t.append(el('span','font-size:28px',g.icon),el('b','font-size:15px',g.name),el('span','color:#6b5c6d',g.sub));grid.append(t)});
- grid.append(el('div','border:2px dashed #e3c7cb;border-radius:18px;display:flex;align-items:center;justify-content:center;color:#6b5c6d;min-height:104px','More games soon'));return grid};
-B.Games=(r,id)=>{const g=GAMES.find(x=>x.id===id);
+ if(!all)grid.append(el('button','border:2px dashed #e3c7cb;border-radius:18px;background:transparent;color:#6b5c6d;min-height:104px;cursor:pointer;font:700 15px DM Sans,sans-serif','Game Mode',()=>{gameModeOn();go('Games/mood')}));return grid};
+function gameModeOn(){
+ try{const a=new (window.AudioContext||window.webkitAudioContext)();a.resume();[523,784,1047].forEach((f,i)=>{const o=a.createOscillator(),v=a.createGain(),t=a.currentTime+i*.11;o.type='triangle';o.frequency.value=f;v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.25,t+.02);v.gain.exponentialRampToValueAtTime(.0001,t+.22);o.connect(v).connect(a.destination);o.start(t);o.stop(t+.24)});setTimeout(()=>a.close(),900)}catch{}
+ document.getElementById('gamemode')?.remove();
+ const t=el('div','position:fixed;z-index:9999;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-width:210px;padding:8px 22px 8px 8px;border-radius:99px;background:rgba(32,38,58,.94);color:#fff;font:14px DM Sans,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);pointer-events:none'),txt=el('div','flex:1;text-align:center');
+ t.id='gamemode';t.setAttribute('role','status');txt.append(el('b','display:block','Game Mode'),el('span','opacity:.7','On'));
+ t.append(el('span','width:40px;height:40px;border-radius:50%;background:#0a84ff;display:flex;align-items:center;justify-content:center;font-size:22px','🎮'),txt);
+ document.body.append(t);t.animate([{opacity:0,translate:'0 -20px'},{opacity:1,translate:'0 0'}],{duration:300,easing:'ease-out'});setTimeout(()=>t.remove(),2500)}
+const moodPage=r=>{const head=el('div','display:flex;align-items:center;gap:8px'),back=el('button','min-width:44px;min-height:44px;border:0;background:transparent;color:inherit;font-size:28px;cursor:pointer','‹',()=>history.back());back.setAttribute('aria-label','Back');
+ head.append(back,el('h1',"flex:1;margin:0;font:400 22px 'Lilita One',Nunito,sans-serif;text-align:center",'Game Mode'));
+ r.append(head,tiles(true))};
+B.Games=(r,id)=>{if(id==='mood')return moodPage(r);const g=GAMES.find(x=>x.id===id);
  const head=el('div','display:flex;align-items:center;gap:8px'),back=el('a','min-width:44px;min-height:44px;display:flex;align-items:center;font-size:28px;text-decoration:none','‹');back.href=(g?'Games':'Main')+'.dc.html';back.setAttribute('aria-label','Back');
  head.append(back,el('h1',"flex:1;margin:0;padding:14px 8px;border-radius:999px;background:rgba(53,18,58,.06);border:1px solid rgba(53,18,58,.18);box-shadow:inset 0 2px 2px #fff,0 4px 12px rgba(53,18,58,.08);font:400 22px/1.2 'Lilita One',Nunito,sans-serif;text-align:center",g?g.name:'Games'));r.append(head);
  if(!g)return r.append(tiles());
