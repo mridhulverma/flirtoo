@@ -210,12 +210,14 @@ const wait=(box,i)=>i!==me&&!box.append(el('div',`${box1};background:${PINK};tex
 const field=hint=>{const i=el('input',`${box1};font-weight:400;cursor:text;color:${INK};background:#fff`);i.placeholder=hint;i.value=draft;i.oninput=()=>draft=i.value;return i};
 const over=(box,text,go2,fresh)=>box.append(dark(text,220),btn('Play again',()=>go2(fresh)));
 // Spinning bottle. Calls done() after it stops.
-function bottle(box,top,bottom,deg,done){const c=el('div',`position:relative;width:280px;height:280px;margin:0 auto;flex:none;border-radius:50%;background:${PINK}`),label='position:absolute;width:100%;text-align:center;font-weight:800;font-size:22px;';
- const img=el('img',`position:absolute;left:114px;top:46px;width:53px;height:187px;transform:rotate(${deg}deg)`);img.src=BOTTLE;img.alt='Bottle';
- c.append(el('div',label+'top:12px',top),el('div',label+'bottom:12px',bottom),img);box.append(c);
- const ms=deg===shown||matchMedia('(prefers-reduced-motion: reduce)').matches?0:2500;
- if(ms)img.animate([{transform:`rotate(${shown}deg)`},{transform:`rotate(${deg}deg)`}],{duration:ms,easing:'cubic-bezier(.15,.7,.2,1)'});
- shown=deg;if(done)setTimeout(()=>{if(c.isConnected)done()},ms)}
+function bottle(box,top,bottom,deg,done){const c=el('div',`position:relative;width:300px;height:300px;margin:6px auto;flex:none;border-radius:50%;border:8px solid #fff;box-sizing:border-box;background:conic-gradient(from -90deg,#ffd0de 0 50%,#e6d6fb 50% 100%);box-shadow:0 0 0 3px ${ROSE},0 18px 34px rgba(53,18,58,.22)`);
+ c.append(el('div','position:absolute;inset:58px;border-radius:50%;background:radial-gradient(#fff,#fff7fa);box-shadow:inset 0 4px 14px rgba(53,18,58,.1)'));
+ const tag=(t,pos)=>{const e=el('div',`position:absolute;left:50%;translate:-50%;${pos}:12px;white-space:nowrap;padding:6px 18px;border-radius:99px;background:#fff;font:800 18px Nunito,sans-serif;box-shadow:0 4px 10px rgba(53,18,58,.15)`,t);c.append(e);return e};
+ const a=tag(top,'top'),z=tag(bottom,'bottom');
+ const img=el('img',`position:absolute;left:115px;top:45px;width:54px;height:190px;transform:rotate(${deg}deg);filter:drop-shadow(0 8px 8px rgba(53,18,58,.35))`);img.src=BOTTLE;img.alt='Bottle';c.append(img);box.append(c);
+ const spin=deg!==shown,ms=!spin||calm()?0:3400;
+ if(ms)img.animate([{transform:`rotate(${shown}deg)`},{transform:`rotate(${deg}deg)`}],{duration:ms,easing:'cubic-bezier(.12,.72,.12,1)'});
+ shown=deg;if(done)setTimeout(()=>{if(!c.isConnected)return;if(spin){const w=Math.cos(deg*Math.PI/180)>0?a:z;w.style.background=ROSE;w.style.color='#fff';anim(w,[{scale:1},{scale:1.3},{scale:1}],500);navigator.vibrate?.(40)}done()},ms)}
 
 // Effects
 const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -268,13 +270,19 @@ window.GAMES=[
    box.append(out);if(!spun&&!wait(box,0))box.append(btn('Spin',()=>{s.p=Math.random()<.5?0:1;s.spins=1;go2()}));return}
   const deg=s.spins*1440+(s.type==='dare'?180:0);
   if(s.phase==='spin'){box.append(note(`${who(s.p)}’s turn. Where the bottle points, you play.`,1));
-   const moods=el('div','display:flex;gap:10px'),list=Object.keys(Q).map(k=>{const b=btn(k,()=>{cat=k;list.forEach(x=>x.style.background=x===b?'#FFC2D4':'#fff')},1);b.style.cssText+=';flex:1;padding:12px 4px';if(k===cat)b.style.background='#FFC2D4';return b});
+   const moods=el('div',`display:flex;gap:6px;padding:6px;border-radius:99px;background:${PINK}`),
+    light=()=>list.forEach(x=>{const on=x.dataset.k===cat;x.style.background=on?'#fff':'transparent';x.style.boxShadow=on?'0 4px 10px rgba(53,18,58,.18)':'none'}),
+    list=Object.keys(Q).map(k=>{const b=el('button','flex:1;border:0;border-radius:99px;padding:11px 2px;cursor:pointer;font:800 15px Nunito,sans-serif;color:'+INK,{Cute:'🥰 ',Funny:'😂 ',Romantic:'🌹 '}[k]+k,()=>{cat=k;light()});b.dataset.k=k;return b});light();
    moods.append(...list);if(s.p===me)box.append(moods);bottle(box,'Truth','Dare',s.spins>1?shown:30);
    if(!wait(box,s.p))box.append(btn('Spin',()=>{s.type=Math.random()<.5?'truth':'dare';s.cat=cat;s.spins++;draw1();s.phase='card';go2()}));return}
-  const stage=el('div','display:flex;flex-direction:column;gap:12px');box.append(stage);
-  bottle(stage,'Truth','Dare',deg,()=>setTimeout(()=>{if(!stage.isConnected)return;
-   stage.replaceChildren(dark(`${s.type==='truth'?'Truth':'Dare'}: ${s.text}`,300,28),note(`${who(0)}: ${s.skips[0]} skips left. ${who(1)}: ${s.skips[1]} skips left.`));anim(stage.firstChild,[{transform:'rotateY(90deg)'},{transform:'none'}],550);
-   if(!wait(stage,s.p))stage.append(btn(`Skip (${s.skips[s.p]} left)`,()=>{if(!s.skips[s.p])return say('No skips left.');s.skips[s.p]--;draw1();go2()},1),btn('Done, next turn',()=>{s.p=1-s.p;s.phase='spin';go2()}))},700))}},
+  const stage=el('div','display:flex;flex-direction:column;gap:12px;min-height:320px');box.append(stage);
+  const truth=s.type==='truth',reveal=()=>{if(!stage.isConnected)return;
+   const card=el('div',`min-height:330px;box-sizing:border-box;padding:26px 22px;border-radius:32px;border:6px solid #fff;color:#fff;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(150deg,${truth?'#35123A,#6b3fa0':'#C2255C,#f0734a'});box-shadow:0 20px 38px rgba(53,18,58,.3)`);
+   card.append(el('div','padding:6px 18px;border-radius:99px;background:rgba(255,255,255,.2);font-weight:800;letter-spacing:2px;font-size:13px',`${truth?'TRUTH':'DARE'} · ${s.cat.toUpperCase()}`),el('div','font-size:54px',truth?'💬':'🔥'),el('div','font-weight:800;font-size:26px;line-height:1.35',s.text),el('div','opacity:.85',`For ${who(s.p)}`));
+   const pips=i=>`${who(i)} ${'●'.repeat(s.skips[i])}${'○'.repeat(5-s.skips[i])}`;
+   stage.replaceChildren(card,note(`${pips(0)}   ${pips(1)}`));anim(card,[{transform:'perspective(900px) rotateY(-90deg) scale(.85)',opacity:0},{transform:'perspective(900px) rotateY(0) scale(1)',opacity:1}],650);
+   if(!wait(stage,s.p))stage.append(btn(`Skip (${s.skips[s.p]} left)`,()=>{if(!s.skips[s.p])return say('No skips left.');s.skips[s.p]--;draw1();go2()},1),btn('Done, next turn',()=>{s.p=1-s.p;s.phase='spin';go2()}))};
+  if(deg===shown)reveal();else bottle(stage,'Truth','Dare',deg,()=>setTimeout(()=>{const c=stage.firstChild;if(!calm())c.animate([{opacity:1},{opacity:0,transform:'scale(.9)'}],{duration:260,fill:'forwards'});setTimeout(reveal,calm()?0:260)},600))}},
 {id:'draw',icon:'🎨',name:'Draw and guess',sub:'6 timed rounds',color:'#E3F2EF',
  start:()=>({v:2,n:0,w:any(WORDS),lines:[],end:0,score:0}),
  view(s,box,go2){if(s.n>=6)return over(box,`You guessed ${s.score} of 6 together`,go2,this.start());
@@ -353,7 +361,7 @@ B.Games=(r,id)=>{const g=GAMES.find(x=>x.id===id);
   else if(m.step==='joined')box.append(hero(g,'You are both in',true),btn('Start game',()=>set({step:'playing',st:JSON.stringify(g.start())})));
   else{let s=JSON.parse(m.st);if(s.v!==2)s=g.start(); // games begun with the old screens restart
    g.view(s,box,()=>set({st:JSON.stringify(s)}));box.append(btn('Play again',()=>set({st:JSON.stringify(g.start())}),1))}
-  box.append(btn(m.step==='playing'?'End game':'Cancel invite',()=>set({step:'ended'}),1));effects(box,g,m,m.step==='playing'?JSON.parse(m.st):null)};
+  box.append(btn(m.step==='playing'?'End game':'Cancel invite',()=>set({step:'ended'}),1));if(m.step==='playing')[...box.children].slice(-2).forEach(x=>{if(x.tagName==='BUTTON'&&/^(Play again|End game)$/.test(x.textContent))x.style.cssText+=';background:transparent;border-color:transparent;font-size:14px;padding:6px;opacity:.65'});effects(box,g,m,m.step==='playing'?JSON.parse(m.st):null)};
  live=()=>{if(box.isConnected&&!drawing&&sig()!==seen){const typing=document.activeElement?.tagName==='INPUT';paint();if(typing)$('input',box)?.focus()}};
  drawing=false;paint()};
 setInterval(()=>live?.(),700);
