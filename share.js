@@ -626,9 +626,8 @@ const chatBeforePrivate=B.Chat;
 B.Chat=r=>{
   chatBeforePrivate(r);
   const box=find(r,'div','Today').parentNode;
-  if(S.priv){
-    const note=document.createElement('div');note.textContent='🔒 Private mode. These messages are deleted when you switch to normal mode.';
-    note.style.cssText='align-self:center;text-align:center;background:#35123A;color:#fff;border-radius:14px;padding:8px 14px;font-size:13px';
-    box.append(note);
-  }
+  if(!S.priv)return;
+  const note=document.createElement('div');note.textContent='🔒 Private mode on';
+  note.style.cssText='align-self:center;background:#35123A;color:#fff;border-radius:99px;padding:4px 10px;font-size:11px';
+  box.append(note);
 };
